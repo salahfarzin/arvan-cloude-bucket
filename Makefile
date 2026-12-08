@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-hooks format lint security check create-bucket list upload download presign
+.PHONY: help install install-dev install-hooks format lint security check create-bucket list upload download delete presign
 
 help:
 	@echo "Usage: make <target> [ARGS='...']"
@@ -15,6 +15,7 @@ help:
 	@echo "  list          [ARGS='<pfx>'] List objects (optional prefix filter)"
 	@echo "  upload        ARGS='<file> [key]'  Upload a file"
 	@echo "  download      ARGS='<key> [dest]'  Download an object"
+	@echo "  delete        ARGS='[-y] <key>...' Delete object(s)"
 	@echo "  presign       ARGS='<key> [secs]'  Generate a pre-signed URL"
 
 install:
@@ -50,6 +51,9 @@ upload:
 
 download:
 	python3 download.py $(ARGS)
+
+delete:
+	python3 delete.py $(ARGS)
 
 presign:
 	python3 presign.py $(ARGS)

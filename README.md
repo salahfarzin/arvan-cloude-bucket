@@ -55,6 +55,13 @@ python3 upload.py <file_path> [object_key]
 python3 download.py <object_key> [destination_path]
 ```
 
+### `delete.py` — Delete objects
+Asks for confirmation unless `-y` is given. Exits non-zero if a key doesn't exist.
+```bash
+python3 delete.py <object_key> [object_key...]
+python3 delete.py -y <object_key>   # no prompt (cron/scripts)
+```
+
 ### `presign.py` — Generate a pre-signed URL
 ```bash
 python3 presign.py <object_key> [expires_in_seconds]
