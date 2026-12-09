@@ -3,7 +3,11 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+.DS_Store
 
 storage/tmp/
 storage/logs/
 storage/downloads/
+web/ui/node_modules/
+web/ui/dist/
+*.tsbuildinfo

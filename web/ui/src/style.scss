@@ -1,0 +1,512 @@
+// Build-time constants. Theme colours stay CSS custom properties (below)
+// because dark mode swaps them at runtime.
+$font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+$font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+$radius-sm: 6px;
+$radius-md: 8px;
+$warn: #d97706;
+$small-text: 12px;
+$ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
+$ease-duration: 0.18s;
+
+@mixin panel($radius: $radius-md) {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: $radius;
+}
+
+@mixin bare-button {
+    border: 0;
+    padding: 0;
+    background: none;
+}
+
+:root {
+    color-scheme: light dark;
+    --bg: #f7f7f8;
+    --panel: #fff;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --border: #e3e3e6;
+    --accent: #2563eb;
+    // Fill behind white text; kept deep in both themes for contrast
+    --accent-fill: #2563eb;
+    --danger: #c0262d;
+    font: 14px/1.5 $font-sans;
+    background: var(--bg);
+    color: var(--text);
+
+    @media (prefers-color-scheme: dark) {
+        --bg: #161618;
+        --panel: #1f1f22;
+        --text: #ececee;
+        --muted: #9a9aa1;
+        --border: #34343a;
+        --accent: #6b9bff;
+        --danger: #ff6b70;
+    }
+}
+
+body {
+    margin: 0;
+}
+
+main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 32px 24px;
+    min-height: 100vh;
+    box-sizing: border-box;
+
+    &.dragging {
+        outline: 2px dashed var(--accent);
+        outline-offset: -12px;
+    }
+}
+
+header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+h1 {
+    font-size: 20px;
+    font-weight: 600;
+    margin: 0;
+}
+
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.bucket {
+    color: var(--muted);
+    font-weight: 500;
+}
+
+.actions {
+    display: flex;
+    gap: 8px;
+}
+
+// Buttons
+
+button,
+.button {
+    font: inherit;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: $radius-sm;
+    background: var(--panel);
+    color: var(--text);
+    cursor: pointer;
+}
+
+button {
+    &:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+
+    &.link {
+        @include bare-button;
+        color: var(--accent);
+
+        &.danger {
+            color: var(--danger);
+        }
+    }
+}
+
+.button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.icon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+.spinner {
+    animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spinner {
+        animation-duration: 2.4s;
+    }
+}
+
+// Round, borderless icon buttons: a soft circular tint fades in on hover and
+// they press in slightly, like macOS / iOS toolbar buttons
+.icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    transition:
+        background-color $ease-duration $ease-apple,
+        color $ease-duration $ease-apple,
+        transform 0.1s $ease-apple;
+
+    &:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
+        color: var(--accent);
+    }
+
+    &:active:not(:disabled) {
+        transform: scale(0.9);
+        background: color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+    }
+
+    // Destructive: always red, with a red tint on hover
+    &.danger {
+        color: var(--danger);
+
+        &:hover:not(:disabled) {
+            background: color-mix(in srgb, var(--danger) 14%, transparent);
+            color: var(--danger);
+        }
+
+        &:active:not(:disabled) {
+            background: color-mix(in srgb, var(--danger) 22%, transparent);
+        }
+
+        &:focus-visible {
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 40%, transparent);
+        }
+    }
+
+    // Busy buttons stay fully visible so the progress is readable
+    &[aria-busy='true'] {
+        opacity: 1;
+        cursor: progress;
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+    }
+
+    &.danger[aria-busy='true'] {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 10%, transparent);
+    }
+}
+
+td .icon-button {
+    width: 30px;
+    height: 30px;
+
+    &:not(.danger) {
+        color: var(--muted);
+    }
+}
+
+// Pill-shaped primary action
+.button.primary {
+    padding: 7px 16px 7px 13px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--accent-fill);
+    color: #fff;
+    font-weight: 500;
+    transition:
+        filter $ease-duration $ease-apple,
+        transform 0.1s $ease-apple;
+
+    &:hover {
+        filter: brightness(1.08);
+    }
+
+    &:active {
+        transform: scale(0.96);
+    }
+
+    &:focus-within {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .icon-button,
+    .button.primary {
+        transition: none;
+
+        &:active {
+            transform: none;
+        }
+    }
+}
+
+// File list
+
+.filter {
+    @include panel($radius-sm);
+    font: inherit;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    color: var(--text);
+}
+
+table {
+    @include panel;
+    width: 100%;
+    border-collapse: collapse;
+    overflow: hidden;
+}
+
+th,
+td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+}
+
+th button {
+    @include bare-button;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+tfoot td {
+    border-bottom: 0;
+    color: var(--muted);
+}
+
+.key {
+    font-family: $font-mono;
+    font-size: 13px;
+    word-break: break-all;
+}
+
+.num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+// Inline rather than flex: a flex table cell drops out of the table layout and
+// its bottom border no longer lines up with the rest of the row
+.row-actions {
+    text-align: right;
+    white-space: nowrap;
+
+    > * {
+        vertical-align: middle;
+    }
+
+    > * + * {
+        margin-left: 4px;
+    }
+}
+
+.empty {
+    color: var(--muted);
+    text-align: center;
+}
+
+.hint {
+    color: var(--muted);
+    text-align: right;
+}
+
+.muted {
+    color: var(--muted);
+}
+
+// Errors
+
+.error {
+    padding: 10px 14px;
+    border: 1px solid var(--danger);
+    border-radius: $radius-sm;
+    color: var(--danger);
+}
+
+.error-text {
+    color: var(--danger);
+}
+
+// Uploads in progress
+
+.uploads {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 16px;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 0;
+    }
+
+    .key {
+        flex: 1;
+    }
+
+    progress {
+        width: 200px;
+    }
+}
+
+// Storage usage
+
+.usage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.usage {
+    @include panel;
+    padding: 12px 14px;
+
+    h2 {
+        margin: 0 0 8px;
+        font-size: $small-text;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+    }
+}
+
+.usage-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 0;
+
+    dt {
+        color: var(--muted);
+        font-size: $small-text;
+    }
+
+    dd {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+
+        &.warn {
+            color: $warn;
+        }
+
+        &.danger {
+            color: var(--danger);
+        }
+    }
+
+    small {
+        font-size: $small-text;
+        font-weight: 400;
+        color: var(--muted);
+    }
+}
+
+.usage-hint {
+    margin: 8px 0 0;
+    font-size: $small-text;
+}
+
+.usage-bar {
+    --fill: var(--accent);
+    height: 8px;
+    margin-top: 8px;
+    border-radius: 4px;
+    background: var(--border);
+    overflow: hidden;
+
+    > div {
+        height: 100%;
+        min-width: 2px;
+        background: var(--fill);
+    }
+
+    &.warn {
+        --fill: #{$warn};
+    }
+
+    &.danger {
+        --fill: var(--danger);
+    }
+}
+
+// Skeleton placeholders
+
+.skeleton {
+    display: inline-block;
+    height: 12px;
+    max-width: 100%;
+    vertical-align: middle;
+    border-radius: 6px;
+    background: linear-gradient(
+            90deg,
+            transparent 0%,
+            color-mix(in srgb, var(--text) 8%, transparent) 50%,
+            transparent 100%
+        )
+        0 0 / 200% 100% no-repeat,
+        var(--border);
+    animation: shimmer 1.4s ease-in-out infinite;
+}
+
+// 24px + 3px margins = the 30px of a real row button, so rows keep their height
+.skeleton-circle {
+    width: 24px;
+    height: 24px;
+    margin: 3px;
+    border-radius: 50%;
+
+    & + & {
+        margin-left: 10px;
+    }
+}
+
+.skeleton-text {
+    height: 1em;
+}
+
+@keyframes shimmer {
+    from {
+        background-position:
+            150% 0,
+            0 0;
+    }
+    to {
+        background-position:
+            -50% 0,
+            0 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .skeleton {
+        animation: none;
+    }
+}

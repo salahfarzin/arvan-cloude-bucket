@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-hooks format lint security check create-bucket list upload download delete presign
+.PHONY: help install install-dev install-hooks format lint security check ui ui-build ui-dev ui-typecheck create-bucket list upload download delete presign
 
 help:
 	@echo "Usage: make <target> [ARGS='...']"
@@ -17,6 +17,10 @@ help:
 	@echo "  download      ARGS='<key> [dest]'  Download an object"
 	@echo "  delete        ARGS='[-y] <key>...' Delete object(s)"
 	@echo "  presign       ARGS='<key> [secs]'  Generate a pre-signed URL"
+	@echo "  ui                           Start the web UI on http://127.0.0.1:8787 (builds it first if needed)"
+	@echo "  ui-build                     Type-check and build the web UI into web/ui/dist"
+	@echo "  ui-dev                       Start the Vite dev server with live reload (run alongside make ui)"
+	@echo "  ui-typecheck                 Type-check the web UI (TypeScript)"
 
 install:
 	python3 -m pip install -r requirements.txt
@@ -57,3 +61,16 @@ delete:
 
 presign:
 	python3 presign.py $(ARGS)
+
+ui:
+	@test -f web/ui/dist/index.html || $(MAKE) ui-build
+	python3 web/server.py
+
+ui-build:
+	cd web/ui && npm ci && npm run build
+
+ui-dev:
+	cd web/ui && npm run dev
+
+ui-typecheck:
+	cd web/ui && npm run typecheck
