@@ -68,6 +68,51 @@ python3 presign.py <object_key> [expires_in_seconds]
 ```
 Default expiry is 3600 seconds (1 hour).
 
+## Web UI
+
+A small React + TypeScript + SCSS page to list, upload, download and delete objects, served by
+`web/server.py`. The Arvan keys stay on the server. Downloads work like `download.py`: the
+server fetches the object in byte ranges over `DOWNLOAD_CONCURRENCY` parallel connections
+(retrying each `DOWNLOAD_RETRIES` times) and streams them to the browser in order. Upload
+progress shows the bytes Arvan has received, not just the hop to the local server, and the
+download button shows a progress ring while the file streams to the browser. It shows used storage (the sum of all object sizes); set
+`ARVAN_QUOTA_GB` in `.env` to your plan size to also see the total and a usage bar.
+
+Traffic is optional because the S3 API cannot report it. Set `ARVAN_API_KEY` to an API key from
+the Arvan panel ([how to create one](https://docs.arvancloud.ir/fa/developer-tools/api/api-key))
+and the UI shows **today's** download and upload traffic from Arvan's management API
+(`storage.arvanapis.ir`), which resets these counters daily and refreshes them about every
+5 minutes (the server caches them as long; **Refresh** fetches them again).
+`ARVAN_TRAFFIC_QUOTA_GB` is your plan's **monthly** traffic; it is shown for reference but not
+compared with today's numbers, since the bucket API has no month-to-date figure.
+
+```bash
+make ui        # http://127.0.0.1:8787 (builds the page first if web/ui/dist is missing)
+```
+
+It listens on 127.0.0.1 only. To use it on a server, tunnel the port from your machine:
+
+```bash
+ssh -L 8787:127.0.0.1:8787 <server>   # then run `make ui` there and open http://127.0.0.1:8787
+```
+
+### Developing the UI
+
+The UI lives in `web/ui`: TypeScript (`src/*.ts`, `src/*.tsx`) and SCSS (`src/style.scss`),
+built with Vite, which compiles the SCSS through the `sass` package. It needs Node 20.19+
+(or 22.12+). In `style.scss`, Sass variables and mixins hold build-time constants (fonts, radii);
+theme colours stay CSS custom properties so dark mode can swap them at runtime.
+
+| Command             | What it does                                                       |
+| ------------------- | ------------------------------------------------------------------ |
+| `make ui-build`     | Install dependencies, type-check (`tsc`) and build to `web/ui/dist` |
+| `make ui-typecheck` | Type-check only                                                    |
+| `make ui-dev`       | Vite dev server with live reload; run it next to `make ui`, which serves `/api` |
+
+The build output `web/ui/dist` is git-ignored, so build it after cloning or pulling (`make ui`
+does this when it is missing) and after editing `web/ui/src`. A type error fails the build.
+CI type-checks and builds the UI on every push.
+
 ## Makefile
 
 A `Makefile` is provided for convenience. See available targets with:
