@@ -86,11 +86,15 @@ Writing rules:
 3. Reset `unreleased.md` to the empty skeleton, pointing at the new version.
 4. Add the row to the index table above, newest first, and update the
    "Latest release" link in [CHANGELOG.md](../../CHANGELOG.md).
-5. Tag with the `v` prefix and push the tag:
+5. Commit the notes on `dev`, move `master` to the same commit, then tag that
+   commit with the `v` prefix and publish it:
 
    ```bash
-   git tag -a v1.2.0 -m "v1.2.0" <commit>
+   git push origin dev
+   git push origin dev:master
+   git tag -a v1.2.0 -m "v1.2.0"
    git push origin v1.2.0
+   gh release create v1.2.0 --title v1.2.0 --notes-file docs/changelog/v1.2.0.md
    ```
 
 To see exactly what a documented release contains:
@@ -104,10 +108,6 @@ git log --no-merges v1.0.0                # everything in the first release
 ## Tags
 
 Tags use the `v` prefix (`v1.0.0`), so `git describe`, `--sort=v:refname` and
-range queries work. v1.0.0 is `b476139` on `dev`, the merge of PR #4, and holds
-everything up to it:
-
-```bash
-git tag -a v1.0.0 -m "v1.0.0" b476139
-git push origin v1.0.0
-```
+range queries work. Tag the commit that adds the version's notes, so the tag
+carries its own changelog. `master` points at the latest release, and `dev` is
+where work continues.
