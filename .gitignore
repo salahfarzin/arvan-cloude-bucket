@@ -10,4 +10,5 @@ storage/logs/
 storage/downloads/
 web/ui/node_modules/
 web/ui/dist/
+web/ui/.vite/
 *.tsbuildinfo

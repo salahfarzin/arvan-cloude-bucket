@@ -4,7 +4,8 @@ Python scripts for interacting with [ArvanCloud Object Storage](https://www.arva
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.9+
+- Node.js 20.19+ or 22.12+, only to build the web UI
 - An ArvanCloud account with Object Storage enabled
 
 ## Setup
@@ -62,6 +63,14 @@ python3 delete.py <object_key> [object_key...]
 python3 delete.py -y <object_key>   # no prompt (cron/scripts)
 ```
 
+### `upload.sh` — Upload the newest file in a folder
+For scheduled uploads, for example a nightly backup from cron. Uploads the most recently
+modified file in the folder with `upload.py`, then **deletes files older than 7 days from
+that folder** (top level only). Expects the virtual environment in `.venv/`.
+```bash
+./upload.sh <directory> [object_key]
+```
+
 ### `presign.py` — Generate a pre-signed URL
 ```bash
 python3 presign.py <object_key> [expires_in_seconds]
@@ -112,6 +121,11 @@ theme colours stay CSS custom properties so dark mode can swap them at runtime.
 The build output `web/ui/dist` is git-ignored, so build it after cloning or pulling (`make ui`
 does this when it is missing) and after editing `web/ui/src`. A type error fails the build.
 CI type-checks and builds the UI on every push.
+
+## Changelog
+
+Release notes are in [CHANGELOG.md](CHANGELOG.md), one file per version under
+[docs/changelog/](docs/changelog/README.md).
 
 ## Makefile
 
