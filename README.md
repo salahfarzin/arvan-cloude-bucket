@@ -56,6 +56,41 @@ python3 upload.py <file_path> [object_key]
 python3 download.py <object_key> [destination_path]
 ```
 
+### `download_latest.py` — Download the newest object (daily cron)
+Downloads the most recently uploaded object into a folder, using the same parallel,
+resumable, checksum-verified download as `download.py`. If a file with the same name and
+size is already in the folder, it is never downloaded again, whatever its date; a
+same-named file of a different size is treated as incomplete and replaced. Two optional prune flags clean up
+afterwards:
+
+| Option | What it does |
+| --- | --- |
+| `--prefix P` | Only consider keys starting with `P` (also limits remote pruning) |
+| `--prune-local DAYS` | Delete files older than `DAYS` from the download folder (top level only) |
+| `--prune-remote DAYS` | **Delete bucket objects** older than `DAYS` |
+| `--dry-run` | Show what would be downloaded and deleted, change nothing |
+| `--force` | Download again even if the file is already there |
+
+Pruning only runs after the newest object is safely on disk (a failed download exits
+non-zero and deletes nothing), and the newest object is never pruned, so a stalled
+upload job can't empty the bucket. Exits `1` when there is nothing to download.
+
+```bash
+python3 download_latest.py /var/backups/arvan --prefix backups/ \
+    --prune-local 14 --prune-remote 30 --dry-run
+```
+
+To run it every day at 03:30, create the log folder once (`mkdir -p storage/logs`; the
+redirect below fails without it), then add this with `crontab -e` (adjust the paths;
+`flock` skips a run if the previous one is still going):
+
+```cron
+30 3 * * * cd /opt/arvan-cloud && flock -n /tmp/arvan-download-latest.lock .venv/bin/python download_latest.py /var/backups/arvan --prune-local 14 --prune-remote 30 >> storage/logs/download_latest.log 2>&1
+```
+
+Try it with `--dry-run` first, and check `storage/logs/download_latest.log` after the
+first run.
+
 ### `delete.py` — Delete objects
 Asks for confirmation unless `-y` is given. Exits non-zero if a key doesn't exist.
 ```bash

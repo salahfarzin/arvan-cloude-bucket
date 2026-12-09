@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-hooks format lint security check ui ui-build ui-dev ui-typecheck create-bucket list upload download delete presign
+.PHONY: help install install-dev install-hooks format lint security check ui ui-build ui-dev ui-typecheck create-bucket list upload download download-latest delete presign
 
 help:
 	@echo "Usage: make <target> [ARGS='...']"
@@ -15,6 +15,7 @@ help:
 	@echo "  list          [ARGS='<pfx>'] List objects (optional prefix filter)"
 	@echo "  upload        ARGS='<file> [key]'  Upload a file"
 	@echo "  download      ARGS='<key> [dest]'  Download an object"
+	@echo "  download-latest ARGS='<dir> [opts]' Download newest object, optionally prune (cron)"
 	@echo "  delete        ARGS='[-y] <key>...' Delete object(s)"
 	@echo "  presign       ARGS='<key> [secs]'  Generate a pre-signed URL"
 	@echo "  ui                           Start the web UI on http://127.0.0.1:8787 (builds it first if needed)"
@@ -55,6 +56,9 @@ upload:
 
 download:
 	python3 download.py $(ARGS)
+
+download-latest:
+	python3 download_latest.py $(ARGS)
 
 delete:
 	python3 delete.py $(ARGS)
