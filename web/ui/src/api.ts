@@ -103,20 +103,40 @@ const DOWNLOAD_START_TIMEOUT_MS = 30_000;
 /** Stop showing progress if no bytes move for this long (e.g. a lost connection) */
 const DOWNLOAD_STALL_TIMEOUT_MS = 120_000;
 
-/**
- * Starts a native browser download (saved by the browser, never held in page memory)
- * and resolves when the server has sent the whole file. onProgress gets null while
- * the size is unknown, then a fraction.
- */
-export async function downloadObject(key: string, onProgress: (fraction: number | null) => void): Promise<void> {
-    const id = newTransferId();
+const startBrowserDownload = (href: string) => {
     const link = document.createElement('a');
-    link.href = http.url(`/download/${encodeKey(key)}`, { id });
+    link.href = href;
     link.download = '';
     document.body.append(link);
     link.click();
     link.remove();
+};
 
+/**
+ * Starts a native browser download (saved by the browser, never held in page memory).
+ *
+ * Direct mode (default): the browser fetches a presigned URL straight from Arvan, so
+ * the file skips the server and the SSH tunnel. The page cannot see that download's
+ * progress (the browser's download bar shows it), so this resolves once it starts.
+ *
+ * Proxy mode (UI_DOWNLOAD_MODE=proxy): the server streams the file and this resolves
+ * when it has sent all of it. onProgress gets null while the size is unknown, then a
+ * fraction.
+ */
+export async function downloadObject(key: string, onProgress: (fraction: number | null) => void): Promise<void> {
+    const { url } = await http.get<{ url: string | null }>(`/download-link/${encodeKey(key)}`);
+    if (url) {
+        startBrowserDownload(url);
+        return;
+    }
+
+    const id = newTransferId();
+    startBrowserDownload(http.url(`/download/${encodeKey(key)}`, { id }));
+    await followProxyDownload(id, onProgress);
+}
+
+/** Reports a proxied download's server-side progress until it ends, stalls or fails */
+async function followProxyDownload(id: string, onProgress: (fraction: number | null) => void): Promise<void> {
     const started = Date.now();
     let lastSent = -1;
     let lastChange = started;

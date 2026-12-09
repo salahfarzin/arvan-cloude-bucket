@@ -56,6 +56,41 @@ python3 upload.py <file_path> [object_key]
 python3 download.py <object_key> [destination_path]
 ```
 
+### `download_latest.py` — Download the newest object (daily cron)
+Downloads the most recently uploaded object into a folder, using the same parallel,
+resumable, checksum-verified download as `download.py`. If a file with the same name and
+size is already in the folder, it is never downloaded again, whatever its date; a
+same-named file of a different size is treated as incomplete and replaced. Two optional prune flags clean up
+afterwards:
+
+| Option | What it does |
+| --- | --- |
+| `--prefix P` | Only consider keys starting with `P` (also limits remote pruning) |
+| `--prune-local DAYS` | Delete files older than `DAYS` from the download folder (top level only) |
+| `--prune-remote DAYS` | **Delete bucket objects** older than `DAYS` |
+| `--dry-run` | Show what would be downloaded and deleted, change nothing |
+| `--force` | Download again even if the file is already there |
+
+Pruning only runs after the newest object is safely on disk (a failed download exits
+non-zero and deletes nothing), and the newest object is never pruned, so a stalled
+upload job can't empty the bucket. Exits `1` when there is nothing to download.
+
+```bash
+python3 download_latest.py /var/backups/arvan --prefix backups/ \
+    --prune-local 14 --prune-remote 30 --dry-run
+```
+
+To run it every day at 03:30, create the log folder once (`mkdir -p storage/logs`; the
+redirect below fails without it), then add this with `crontab -e` (adjust the paths;
+`flock` skips a run if the previous one is still going):
+
+```cron
+30 3 * * * cd /opt/arvan-cloud && flock -n /tmp/arvan-download-latest.lock .venv/bin/python download_latest.py /var/backups/arvan --prune-local 14 --prune-remote 30 >> storage/logs/download_latest.log 2>&1
+```
+
+Try it with `--dry-run` first, and check `storage/logs/download_latest.log` after the
+first run.
+
 ### `delete.py` — Delete objects
 Asks for confirmation unless `-y` is given. Exits non-zero if a key doesn't exist.
 ```bash
@@ -80,12 +115,25 @@ Default expiry is 3600 seconds (1 hour).
 ## Web UI
 
 A small React + TypeScript + SCSS page to list, upload, download and delete objects, served by
-`web/server.py`. The Arvan keys stay on the server. Downloads work like `download.py`: the
-server fetches the object in byte ranges over `DOWNLOAD_CONCURRENCY` parallel connections
-(retrying each `DOWNLOAD_RETRIES` times) and streams them to the browser in order. Upload
+`web/server.py`. The Arvan keys stay on the server. Downloads go straight from Arvan to the
+browser: the server signs a URL valid for `DOWNLOAD_LINK_TTL` seconds (default 900) and the
+browser's own download bar shows progress, so the file never passes through the server or an
+SSH tunnel. If the browser cannot reach the Arvan endpoint, set `UI_DOWNLOAD_MODE=proxy`; then
+downloads work like `download.py`: the server fetches the object in byte ranges over `DOWNLOAD_CONCURRENCY` parallel connections
+(retrying each `DOWNLOAD_RETRIES` times) and streams them to the browser in order. Because
+one slow range would stall the stream, a range that takes longer than `DOWNLOAD_RANGE_TIMEOUT`
+seconds (default 15) is requested again on a fresh connection and the first copy to arrive is
+used, up to `DOWNLOAD_HEDGES` extra requests per range (default 2). Upload
 progress shows the bytes Arvan has received, not just the hop to the local server, and the
-download button shows a progress ring while the file streams to the browser. It shows used storage (the sum of all object sizes); set
+download button shows a progress ring while the file streams to the browser (proxy mode). It shows used storage (the sum of all object sizes); set
 `ARVAN_QUOTA_GB` in `.env` to your plan size to also see the total and a usage bar.
+
+The server logs each API request, upload, delete and download link, and every error with its
+full traceback, to the terminal and to `storage/logs/server.log` (a new file each midnight; the last
+`LOG_RETENTION_DAYS` days, default 14, are kept as `server.log.YYYY-MM-DD`; set
+`LOG_PATH` to use another folder, and `LOG_LEVEL` to `WARNING` or
+`ERROR` to log only problems). When the page shows an error, look there for
+the reason: `tail -f storage/logs/server.log`.
 
 Traffic is optional because the S3 API cannot report it. Set `ARVAN_API_KEY` to an API key from
 the Arvan panel ([how to create one](https://docs.arvancloud.ir/fa/developer-tools/api/api-key))
@@ -116,7 +164,7 @@ theme colours stay CSS custom properties so dark mode can swap them at runtime.
 | ------------------- | ------------------------------------------------------------------ |
 | `make ui-build`     | Install dependencies, type-check (`tsc`) and build to `web/ui/dist` |
 | `make ui-typecheck` | Type-check only                                                    |
-| `make ui-dev`       | Vite dev server with live reload; run it next to `make ui`, which serves `/api` |
+| `make ui-dev`       | API server plus Vite dev server with live reload on http://localhost:5173; Ctrl+C stops both |
 
 The build output `web/ui/dist` is git-ignored, so build it after cloning or pulling (`make ui`
 does this when it is missing) and after editing `web/ui/src`. A type error fails the build.

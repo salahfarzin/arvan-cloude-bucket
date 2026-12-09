@@ -1,4 +1,4 @@
-.PHONY: help install install-dev install-hooks format lint security check ui ui-build ui-dev ui-typecheck create-bucket list upload download delete presign
+.PHONY: help install install-dev install-hooks format lint security check ui ui-build ui-dev ui-typecheck create-bucket list upload download download-latest delete presign
 
 help:
 	@echo "Usage: make <target> [ARGS='...']"
@@ -15,11 +15,12 @@ help:
 	@echo "  list          [ARGS='<pfx>'] List objects (optional prefix filter)"
 	@echo "  upload        ARGS='<file> [key]'  Upload a file"
 	@echo "  download      ARGS='<key> [dest]'  Download an object"
+	@echo "  download-latest ARGS='<dir> [opts]' Download newest object, optionally prune (cron)"
 	@echo "  delete        ARGS='[-y] <key>...' Delete object(s)"
 	@echo "  presign       ARGS='<key> [secs]'  Generate a pre-signed URL"
 	@echo "  ui                           Start the web UI on http://127.0.0.1:8787 (builds it first if needed)"
 	@echo "  ui-build                     Type-check and build the web UI into web/ui/dist"
-	@echo "  ui-dev                       Start the Vite dev server with live reload (run alongside make ui)"
+	@echo "  ui-dev                       Start the API server and the Vite dev server with live reload (http://localhost:5173)"
 	@echo "  ui-typecheck                 Type-check the web UI (TypeScript)"
 
 install:
@@ -56,6 +57,9 @@ upload:
 download:
 	python3 download.py $(ARGS)
 
+download-latest:
+	python3 download_latest.py $(ARGS)
+
 delete:
 	python3 delete.py $(ARGS)
 
@@ -69,7 +73,11 @@ ui:
 ui-build:
 	cd web/ui && npm ci && npm run build
 
+# The page on :5173 forwards /api to web/server.py on :8787, so start both;
+# stopping the dev server (Ctrl+C) also stops the API server
 ui-dev:
+	@python3 web/server.py & api=$$!; \
+	trap 'kill $$api 2>/dev/null' EXIT INT TERM; \
 	cd web/ui && npm run dev
 
 ui-typecheck:

@@ -6,6 +6,7 @@ Listens on 127.0.0.1 only; use an SSH tunnel to reach it on a server.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import posixpath
 import re
@@ -14,7 +15,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from urllib.parse import quote
 
@@ -23,7 +24,8 @@ from boto3.s3.transfer import TransferConfig
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import load_dotenv
-from flask import Flask, Response, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, g, jsonify, request, send_from_directory
+from logger import setup_logging
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -38,8 +40,20 @@ TRANSFER = TransferConfig(
 DOWNLOAD_CONCURRENCY = int(os.getenv("DOWNLOAD_CONCURRENCY", 10))
 DOWNLOAD_RETRIES = int(os.getenv("DOWNLOAD_RETRIES", 3))
 # Smaller than PART_SIZE_MB: parts are held in memory while streaming in order,
-# so at most DOWNLOAD_CONCURRENCY parts of this size are in flight
+# so at most DOWNLOAD_CONCURRENCY (+ DOWNLOAD_HEDGES) parts of this size are in flight
 STREAM_PART = 8 * MB
+# Parts go to the browser in file order, so one slow range stalls the whole stream.
+# When the range the stream waits on is older than this, request it again on a
+# fresh connection and use whichever copy arrives first, up to DOWNLOAD_HEDGES times.
+DOWNLOAD_RANGE_TIMEOUT = float(os.getenv("DOWNLOAD_RANGE_TIMEOUT", 15))
+DOWNLOAD_HEDGES = int(os.getenv("DOWNLOAD_HEDGES", 2))
+# "direct" (default): the browser downloads from Arvan with a presigned URL, so the
+# file skips this server and the SSH tunnel. "proxy": stream it through this server,
+# for networks where the browser cannot reach the Arvan endpoint.
+UI_DOWNLOAD_MODE = os.getenv("UI_DOWNLOAD_MODE", "direct").strip().lower()
+# The link only has to be valid when the browser starts the download; a download
+# already running continues after it expires
+DOWNLOAD_LINK_TTL = int(os.getenv("DOWNLOAD_LINK_TTL", 900))
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 # Traffic is not in the S3 API; it comes from Arvan's management API (optional).
@@ -59,6 +73,10 @@ TRANSFER_TTL = 60
 transfers: dict[str, dict] = {}
 transfers_lock = threading.Lock()
 
+log = logging.getLogger("arvan-ui")
+
+# Before Flask is created, so Flask and Werkzeug log through the same handlers
+LOG_FILE = setup_logging(ROOT)
 app = Flask(__name__, static_folder=None)
 client = boto3.client(
     "s3",
@@ -66,6 +84,20 @@ client = boto3.client(
     aws_access_key_id=os.environ["ARVAN_ACCESS_KEY"],
     aws_secret_access_key=os.environ["ARVAN_SECRET_KEY"],
     config=Config(max_pool_connections=max(DOWNLOAD_CONCURRENCY, 10)),
+)
+# Range reads only: short timeouts so a dead connection fails in seconds rather than
+# botocore's default 60 s, and no botocore retries on top of _get_range's own
+range_client = boto3.client(
+    "s3",
+    endpoint_url=os.environ["ARVAN_ENDPOINT"],
+    aws_access_key_id=os.environ["ARVAN_ACCESS_KEY"],
+    aws_secret_access_key=os.environ["ARVAN_SECRET_KEY"],
+    config=Config(
+        max_pool_connections=DOWNLOAD_CONCURRENCY + DOWNLOAD_HEDGES,
+        connect_timeout=10,
+        read_timeout=20,
+        retries={"mode": "standard", "max_attempts": 1},
+    ),
 )
 bucket = os.environ["ARVAN_BUCKET"]
 
@@ -75,6 +107,51 @@ def check_host():
     # Blocks DNS-rebinding pages from driving the API through the browser
     if request.host.split(":")[0] not in ALLOWED_HOSTS:
         abort(403)
+
+
+@app.errorhandler(BotoCoreError)
+@app.errorhandler(ClientError)
+def arvan_error(exc):
+    # Without this, a failed call to Arvan (its own 5xx, a timeout, no connection)
+    # reaches the page as a bare "500 Internal Server Error" with no reason
+    log.exception("Arvan request failed: %s %s", request.method, request.path)
+    if isinstance(exc, ClientError):
+        err = exc.response.get("Error", {})
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        detail = f"{err.get('Code', status)}: {err.get('Message') or 'no message'}"
+    else:
+        detail = str(exc)
+    return jsonify(error=f"Arvan request failed ({detail})"), 502
+
+
+@app.errorhandler(500)
+def server_error(exc):
+    # Flask has already logged the traceback. Answer in JSON with the cause so the page
+    # shows it; a 500 without a JSON body then means the API server was not reached.
+    cause = getattr(exc, "original_exception", None) or exc
+    return jsonify(error=f"Server error ({type(cause).__name__}: {cause}); see the server log"), 500
+
+
+@app.before_request
+def start_timer():
+    g.started = time.monotonic()
+
+
+@app.after_request
+def log_request(response):
+    # Skip progress polling (twice a second per transfer) and the page's own files
+    if request.path.startswith("/api/") and not request.path.startswith("/api/transfers/"):
+        ms = (time.monotonic() - g.get("started", time.monotonic())) * 1000
+        level = logging.WARNING if response.status_code >= 400 else logging.INFO
+        log.log(
+            level,
+            "%s %s -> %s (%.0f ms)",
+            request.method,
+            request.full_path.rstrip("?"),
+            response.status_code,
+            ms,
+        )
+    return response
 
 
 def _exists(key: str) -> bool:
@@ -169,6 +246,9 @@ def upload(key):
         raise
     finally:
         _finish(tid, error)
+        if error:
+            log.error("Upload of %s failed: %s", key, error)
+    log.info("Uploaded %s (%s bytes)", key, request.content_length)
     return jsonify(key=key), 201
 
 
@@ -177,6 +257,7 @@ def delete(key):
     if not _exists(key):
         return jsonify(error=f"'{key}' not found"), 404
     client.delete_object(Bucket=bucket, Key=key)
+    log.info("Deleted %s", key)
     return "", 204
 
 
@@ -231,7 +312,7 @@ def _get_range(key: str, start: int, end: int) -> bytes:
     expected = end - start + 1
     for attempt in range(1, DOWNLOAD_RETRIES + 1):
         try:
-            resp = client.get_object(Bucket=bucket, Key=key, Range=f"bytes={start}-{end}")
+            resp = range_client.get_object(Bucket=bucket, Key=key, Range=f"bytes={start}-{end}")
             data = resp["Body"].read()
             if len(data) != expected:
                 raise ValueError(f"range {start}-{end}: got {len(data)}B, expected {expected}B")
@@ -243,10 +324,59 @@ def _get_range(key: str, start: int, end: int) -> bytes:
     raise AssertionError("unreachable")
 
 
+def _await_range(pool: ThreadPoolExecutor, key: str, rng: tuple[int, int], first, since: float):
+    """Result of the range `first` (submitted at `since`), hedging it if it is slow.
+
+    Every DOWNLOAD_RANGE_TIMEOUT without a result, another request for the same
+    range is started, up to DOWNLOAD_HEDGES; the first copy to succeed wins.
+    Raises only when every copy has failed.
+    """
+    tries = {first}
+    deadline = since + DOWNLOAD_RANGE_TIMEOUT
+    hedges_left = DOWNLOAD_HEDGES
+    while True:
+        timeout = max(deadline - time.monotonic(), 0) if hedges_left else None
+        done, tries = wait(tries, timeout=timeout, return_when=FIRST_COMPLETED)
+        winner = next((f for f in done if f.exception() is None), None)
+        if winner:
+            for other in tries:
+                other.cancel()  # a running copy finishes in the background, unused
+            return winner.result()
+        # Timed out, or every finished copy failed and none are left: try again
+        if hedges_left and (not done or not tries):
+            hedges_left -= 1
+            tries.add(pool.submit(_get_range, key, *rng))
+            deadline = time.monotonic() + DOWNLOAD_RANGE_TIMEOUT
+        elif not tries:
+            raise next(iter(done)).exception()
+
+
 def _attachment(filename: str) -> str:
     # ASCII fallback plus RFC 5987 form so non-ASCII names survive
     fallback = filename.encode("ascii", "replace").decode().replace('"', "").replace("?", "_")
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename)}"
+
+
+@app.get("/api/download-link/<path:key>")
+def download_link(key):
+    """Where the browser should download `key` from: a presigned Arvan URL, or null for
+    /api/download (proxy mode)."""
+    if not _exists(key):
+        return jsonify(error=f"'{key}' not found"), 404
+    if UI_DOWNLOAD_MODE == "proxy":
+        return jsonify(url=None)
+    url = client.generate_presigned_url(
+        "get_object",
+        Params={
+            "Bucket": bucket,
+            "Key": key,
+            # The browser ignores <a download> for another origin; this names the file
+            "ResponseContentDisposition": _attachment(posixpath.basename(key) or key),
+        },
+        ExpiresIn=DOWNLOAD_LINK_TTL,
+    )
+    log.info("Download link for %s (valid %s s)", key, DOWNLOAD_LINK_TTL)
+    return jsonify(url=url)
 
 
 @app.get("/api/download/<path:key>")
@@ -267,18 +397,22 @@ def download(key):
 
     def stream():
         # Keep DOWNLOAD_CONCURRENCY ranges in flight, yield them in file order
-        pool = ThreadPoolExecutor(max_workers=DOWNLOAD_CONCURRENCY)
+        # Extra workers so a hedged request does not queue behind the read-ahead
+        pool = ThreadPoolExecutor(max_workers=DOWNLOAD_CONCURRENCY + DOWNLOAD_HEDGES)
         todo = iter(ranges)
-        pending = deque(
-            pool.submit(_get_range, key, *r) for _, r in zip(range(DOWNLOAD_CONCURRENCY), todo)
-        )
+
+        def submit(rng):
+            return rng, pool.submit(_get_range, key, *rng), time.monotonic()
+
+        pending = deque(submit(r) for _, r in zip(range(DOWNLOAD_CONCURRENCY), todo))
         error = None
         try:
             while pending:
-                data = pending.popleft().result()
+                rng, fut, since = pending.popleft()
+                data = _await_range(pool, key, rng, fut, since)
                 nxt = next(todo, None)
                 if nxt:
-                    pending.append(pool.submit(_get_range, key, *nxt))
+                    pending.append(submit(nxt))
                 yield data
                 _advance(tid, len(data))
         except GeneratorExit:
@@ -291,6 +425,10 @@ def download(key):
             # Also runs when the browser cancels the download
             pool.shutdown(wait=False, cancel_futures=True)
             _finish(tid, error)
+            if error:
+                log.warning("Proxied download of %s stopped: %s", key, error)
+            else:
+                log.info("Proxied download of %s finished (%s bytes)", key, total)
 
     headers = {
         "Content-Length": str(total),
@@ -313,5 +451,5 @@ def ui(path="index.html"):
 
 if __name__ == "__main__":
     port = int(os.getenv("ARVAN_UI_PORT", 8787))
-    print(f"Bucket UI for '{bucket}' → http://127.0.0.1:{port}")
+    log.info("Bucket UI for '%s' on http://127.0.0.1:%s, logging to %s", bucket, port, LOG_FILE)
     app.run(host="127.0.0.1", port=port, threaded=True)

@@ -10,6 +10,7 @@ import {
 } from './api';
 import { DownloadIcon, IconButton, RefreshIcon, TrashIcon, UploadIcon } from './icons';
 import { formatDate, formatSize } from './utils/format';
+import { HttpError } from './utils/http-client';
 import TableSkeleton from './TableSkeleton';
 import UsageMeter from './UsageMeter';
 
@@ -47,7 +48,23 @@ const matchesAll = (name: string, words: string[]): boolean => {
     return words.every((w) => haystack.includes(w));
 };
 
-const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const API_DOWN =
+    "Can't reach the API server (web/server.py). Start it with `make ui` (or `make ui-dev`), then try again.";
+
+/**
+ * The API server always answers errors in JSON. A 5xx without a body comes from the
+ * Vite dev proxy when nothing listens on port 8787, and "Network error" means the
+ * server stopped after the page loaded.
+ */
+const isApiDown = (e: unknown): boolean =>
+    e instanceof HttpError &&
+    ((e.status >= 500 && (e.body === undefined || typeof e.body === 'string')) ||
+        (e.status === 0 && e.message === 'Network error'));
+
+const errorMessage = (e: unknown): string => {
+    if (isApiDown(e)) return API_DOWN;
+    return e instanceof Error ? e.message : String(e);
+};
 
 export default function App() {
     const [bucket, setBucket] = useState('');
